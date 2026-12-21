@@ -22,6 +22,9 @@ class ReportPage {
         this.voucherCell = (docName) => `//flt-semantics[starts-with(@flt-semantics-identifier, "voucherNoColumn-") and (contains(., "${docName}") or .//textarea[contains(@aria-label, "${docName}")])]`;
         this.emptyStateTexts = `${this.emptyReport}/preceding::textarea[position() <= 2]`;
         this.optionButton = (option) => `//flt-semantics[@role="button" and (normalize-space(text())="${option}" or @aria-label="${option}")]`;
+        this.selectedFilterOption = (option) => `//flt-semantics[@role="button" and normalize-space(text())="${option}" and @aria-selected="true"]`;
+        this.appliedFilterChips = '//flt-semantics[@role="group" and contains(@aria-label, ":")]';
+        this.appliedFilterChip = (label) => `//flt-semantics[@role="group" and @aria-label="${label}"]`;
     }
 }
 module.exports = ReportPage;
