@@ -145,3 +145,10 @@ Feature: Reporte de ventas e ingresos
     And realizó la acción de generar una factura de venta
     When realiza la acción de buscar en el reporte de Ventas e ingresos con el filtro de vendedor de la factura de venta generada
     Then se visualizarán en el reporte únicamente documentos del vendedor seleccionado
+
+  @RCA-T87202 @TestCaseKey=DEM-T624
+  Scenario: Descartar los criterios seleccionados y cerrar el panel de filtros al realizar la acción en la X
+    Given que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos
+    When selecciona diferentes filtros dentro del panel
+    And cierra el panel de filtros en la X sin aplicar los criterios
+    Then se visualizará el reporte de Ventas e ingresos sin modificaciones
