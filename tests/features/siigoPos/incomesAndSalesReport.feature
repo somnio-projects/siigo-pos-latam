@@ -152,3 +152,10 @@ Feature: Reporte de ventas e ingresos
     When selecciona diferentes filtros dentro del panel
     And cierra el panel de filtros en la X sin aplicar los criterios
     Then se visualizará el reporte de Ventas e ingresos sin modificaciones
+
+  @RCA-T87203 @TestCaseKey=DEM-T625
+  Scenario: Reiniciar los selectores y opciones del panel al seleccionar la opción 'Limpiar'
+    Given que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos
+    When selecciona diferentes filtros dentro del panel
+    And realiza la acción de limpiar los filtros del panel
+    Then se visualizará el panel de filtros de Ventas e ingresos con los valores por defecto
