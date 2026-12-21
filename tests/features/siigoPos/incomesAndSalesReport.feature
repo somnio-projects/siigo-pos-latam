@@ -159,3 +159,10 @@ Feature: Reporte de ventas e ingresos
     When selecciona diferentes filtros dentro del panel
     And realiza la acción de limpiar los filtros del panel
     Then se visualizará el panel de filtros de Ventas e ingresos con los valores por defecto
+
+  @RCA-T87208 @TestCaseKey=DEM-T626
+  Scenario: Actualizar la lista de comprobantes y cerrar el panel al realizar la acción de ‘Filtrar’
+    Given que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos
+    When selecciona diferentes filtros dentro del panel
+    And filtra el reporte desde el panel
+    Then se visualizará el reporte de Ventas e ingresos únicamente con los comprobantes que cumplen los filtros seleccionados
