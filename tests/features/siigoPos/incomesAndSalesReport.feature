@@ -147,23 +147,23 @@ Feature: Reporte de ventas e ingresos
     Then se visualizarán en el reporte únicamente documentos del vendedor seleccionado
 
   @RCA-T87202 @TestCaseKey=DEM-T624
-  Scenario: Descartar los criterios seleccionados y cerrar el panel de filtros al realizar la acción en la X
+  Scenario: Descartar los criterios seleccionados al salir del panel de filtros sin aplicarlos
     Given que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos
     When selecciona diferentes filtros dentro del panel
-    And cierra el panel de filtros en la X sin aplicar los criterios
+    And sale del panel de filtros sin aplicar los criterios
     Then se visualizará el reporte de Ventas e ingresos sin modificaciones
 
   @RCA-T87203 @TestCaseKey=DEM-T625
-  Scenario: Reiniciar los selectores y opciones del panel al seleccionar la opción 'Limpiar'
+  Scenario: Reiniciar los criterios del panel al limpiar los filtros
     Given que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos
     When selecciona diferentes filtros dentro del panel
-    And realiza la acción de limpiar los filtros del panel
+    And se limpian los filtros del panel
     Then se visualizará el panel de filtros de Ventas e ingresos con los valores por defecto
 
   @RCA-T87208 @TestCaseKey=DEM-T626
-  Scenario: Actualizar la lista de comprobantes y cerrar el panel al realizar la acción de ‘Filtrar’
+  Scenario: Actualizar la lista de comprobantes al aplicar los filtros del panel
     Given que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos
-    And  realizó la acción de generar una factura de venta
+    And realizó la acción de generar una factura de venta
     When selecciona diferentes filtros dentro del panel
     And filtra el reporte desde el panel
     Then se visualizará el reporte de Ventas e ingresos únicamente con los comprobantes que cumplen los filtros seleccionados

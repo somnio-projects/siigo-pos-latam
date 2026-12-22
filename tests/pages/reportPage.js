@@ -25,6 +25,8 @@ class ReportPage {
         this.selectedFilterOption = (option) => `//flt-semantics[@role="button" and normalize-space(text())="${option}" and @aria-selected="true"]`;
         this.appliedFilterChips = '//flt-semantics[@role="group" and contains(@aria-label, ":")]';
         this.appliedFilterChip = (label) => `//flt-semantics[@role="group" and @aria-label="${label}"]`;
+        this.appliedDateRangeChip = '//flt-semantics[@role="group" and starts-with(@aria-label, "Inicio:")]';
+        this.nextPageButton = '//flt-semantics[@flt-semantics-identifier="tablePagerNextPageButton"]';
     }
 }
 module.exports = ReportPage;

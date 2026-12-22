@@ -101,6 +101,32 @@ const noDownloadTimeout = 3000;
 
 const dateWithoutDocuments = '01/01/2020';
 
+const randomFilterPeriods = ['Ayer', 'Esta semana', 'Este mes'];
+
+const currentDayPeriods = ['Esta semana', 'Este mes'];
+
+const randomFilterReceiptTypes = ['Comprobante POS', 'Factura de venta', 'Documento de ingreso', 'Nota crédito'];
+
+const randomFilterPaymentMethods = ['Crédito', 'Efectivo', 'Otros', 'Pagos en línea', 'Tarjetas'];
+
+const randomFilterStates = ['Aprobado', 'En proceso', 'Rechazado', 'Guardado', 'Cancelado'];
+
+const issuedInvoiceStates = ['Aprobado', 'En proceso'];
+
+const stateReportCodes = {
+    'Aprobado': 'accepted',
+    'En proceso': 'processing',
+    'Rechazado': 'rejected',
+    'Guardado': 'saved',
+    'Cancelado': 'canceled'
+};
+
+const defaultReportPeriod = 'Hoy';
+
+const defaultReceiptType = 'Todos';
+
+const reportMonthNames = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
 async function initBrowserPos() {
     this.page = await initBrowser();
     this.loginPage = new LoginPage(this.page);
@@ -296,6 +322,163 @@ async function expectReportDocument(paymentMethod) {
 
 async function loginPos(cashRegisterIndex) {
     await this.authentication.loginPos(cashRegisterIndex);
+};
+
+function pickRandomOption(options) {
+    return options[Math.floor(Math.random() * options.length)];
+};
+
+function pickRandomOptions(options) {
+    const shuffled = [...options].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, 1 + Math.floor(Math.random() * (options.length - 1)));
+};
+
+function pickRandomOptionsWith(options, requiredOptions) {
+    return [...requiredOptions, ...pickRandomOptions(options.filter(option => !requiredOptions.includes(option)))];
+};
+
+async function readReportState() {
+    await waitReportResults.call(this);
+    const [chips, recordsSummary, vouchers] = await Promise.all([
+        this.page.locator(this.reportPage.appliedFilterChips).evaluateAll(elements => elements.map(element => element.getAttribute('aria-label'))),
+        this.page.locator(this.reportPage.recordsSummary).allTextContents(),
+        this.page.locator(this.reportPage.voucherCells).evaluateAll(cells =>
+            cells.map(cell => cell.querySelector('textarea')?.getAttribute('aria-label') ?? cell.textContent.trim()))
+    ]);
+    return { chips, recordsSummary, vouchers };
+};
+
+async function selectRandomPeriod(period) {
+    await this.page.waitForSelector(this.reportPage.periodDropdown);
+    await this.page.locator(this.reportPage.periodDropdown).click({ force: true });
+    await this.page.waitForSelector(this.reportPage.filterOptionButton(period));
+    await this.page.locator(this.reportPage.filterOptionButton(period)).click({ force: true });
+    await expect(this.page.locator(this.reportPage.periodDropdown)).toContainText(period);
+    return period;
+};
+
+async function clickExposedOption(selector) {
+    const option = this.page.locator(selector).first();
+    const position = await option.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        for (let y = box.bottom - 1; y > box.top; y -= 2) {
+            const hit = document.elementFromPoint(box.x + 20, y);
+            if (hit === element || element.contains(hit)) {
+                return { x: 20, y: y - box.top };
+            }
+        }
+        return undefined;
+    });
+    await option.click({ force: true, position });
+};
+
+async function selectRandomReceiptType(receiptType) {
+    await this.page.waitForSelector(this.invoicePage.filterTypeOfReceipt);
+    await this.page.locator(this.invoicePage.filterTypeOfReceipt).click({ force: true });
+    await this.page.waitForSelector(this.invoicePage.allReceipts);
+    await this.page.locator(this.invoicePage.allReceipts).click({ force: true });
+    await this.page.waitForSelector(this.reportPage.receiptTypeOption(receiptType));
+    await clickExposedOption.call(this, this.reportPage.receiptTypeOption(receiptType));
+    await expect(this.page.locator(`${this.reportPage.receiptTypeOption(receiptType)}[@aria-checked="true"]`)).toBeVisible();
+    await this.page.locator(this.invoicePage.filterTypeOfReceipt).click({ force: true });
+    await expect(this.page.locator(this.reportPage.receiptTypeOption(receiptType))).toBeHidden();
+    return receiptType;
+};
+
+async function selectFilterOptions(options) {
+    for (const option of options) {
+        await this.page.locator(this.reportPage.filterOptionButton(option)).click({ force: true });
+        await expect(this.page.locator(this.reportPage.selectedFilterOption(option))).toBeVisible();
+    }
+    return options;
+};
+
+async function selectRandomReportFilters() {
+    const { filterOption } = this.reportDocument ?? {};
+    const requiredPaymentMethods = filterOption ? [reportPaymentMethods[reportDocumentPaymentMethod].filterOption] : [];
+    const requiredStates = filterOption ? issuedInvoiceStates : [];
+    await this.page.waitForSelector(this.invoicePage.reportFilter);
+    await this.page.locator(this.invoicePage.reportFilter).click({ force: true });
+    const period = await selectRandomPeriod.call(this, pickRandomOption(filterOption ? currentDayPeriods : randomFilterPeriods));
+    const receiptType = await selectRandomReceiptType.call(this, filterOption ?? pickRandomOption(randomFilterReceiptTypes));
+    const paymentMethods = await selectFilterOptions.call(this, pickRandomOptionsWith(randomFilterPaymentMethods, requiredPaymentMethods));
+    const states = await selectFilterOptions.call(this, pickRandomOptionsWith(randomFilterStates, requiredStates));
+    return { period, receiptType, paymentMethods, states };
+};
+
+async function openSalesReportWhenPending() {
+    if (!this.reportDocument) {
+        await loginPos.call(this, this.cashRegisterIndex);
+    }
+    await openSalesAndIncomeReportOption.call(this);
+    this.reportState = await readReportState.call(this);
+};
+
+async function readFilterDate(dateField) {
+    const text = await this.imgToText.siigoPOS(this.page.locator(dateField));
+    return text.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+};
+
+async function readFilterFieldText(field) {
+    return (await this.imgToText.siigoPOS(this.page.locator(field))).trim();
+};
+
+async function readAppliedDateRange() {
+    const label = await this.page.locator(this.reportPage.appliedDateRangeChip).getAttribute('aria-label');
+    const [startDay, endDay] = [...label.toLowerCase().matchAll(/(\d{1,2}) ([a-z]{3})[a-z]*\.? (\d{4})/g)]
+        .map(([, day, month, year]) => toDayKey(new Date(Number(year), reportMonthNames.indexOf(month), Number(day))));
+    return { startDay, endDay };
+};
+
+function rowMatchesFilters(row, { paymentMethods, states, startDay, endDay, typeLabel }) {
+    const documentDay = toDayKey(new Date(row.date));
+    const paymentMethodLabels = Object.values(reportPaymentMethods)
+        .filter(({ filterOption }) => paymentMethods.includes(filterOption))
+        .map(({ reportLabel }) => reportLabel);
+    return row.invoiceType.includes(typeLabel)
+        && paymentMethodLabels.some(label => row.paymentMethods.includes(label))
+        && states.some(state => row.state === stateReportCodes[state])
+        && documentDay >= startDay
+        && documentDay <= endDay;
+};
+
+async function readReportPageRange() {
+    const recordsSummary = await this.page.locator(this.reportPage.recordsSummary).textContent();
+    const [firstRecord, lastRecord, totalRecords] = (recordsSummary.match(/(\d+) - (\d+) de (\d+) registros/) ?? []).slice(1).map(Number);
+    return { firstRecord, lastRecord, totalRecords };
+};
+
+async function validateReportPage(filters, validatedVouchers) {
+    let page;
+    await expect.poll(async () => {
+        const { firstRecord, lastRecord, totalRecords } = await readReportPageRange.call(this);
+        const rows = await readVisibleReportRows.call(this);
+        page = { vouchers: rows.map(row => row.voucher), totalRecords };
+        return {
+            firstRecord,
+            missingRows: lastRecord - firstRecord + 1 - rows.length,
+            repeatedVouchers: page.vouchers.filter(voucher => validatedVouchers.includes(voucher)),
+            unmatchedRows: rows.filter(row => !rowMatchesFilters(row, filters))
+        };
+    }).toEqual({ firstRecord: validatedVouchers.length + 1, missingRows: 0, repeatedVouchers: [], unmatchedRows: [] });
+    return page;
+};
+
+async function validateAllReportPages(filters) {
+    const generatedDocument = this.page.locator(this.reportPage.voucherCell(this.reportDocument.docName));
+    const vouchers = [];
+    let totalRecords;
+    let generatedDocumentCount = 0;
+    do {
+        if (vouchers.length > 0) {
+            await this.page.locator(this.reportPage.nextPageButton).click({ force: true });
+        }
+        const page = await validateReportPage.call(this, filters, vouchers);
+        vouchers.push(...page.vouchers);
+        totalRecords = page.totalRecords;
+        generatedDocumentCount += await generatedDocument.count();
+    } while (vouchers.length < totalRecords);
+    return { vouchers, totalRecords, generatedDocumentCount };
 };
 
 Given('que el usuario realiza la autenticación en Siigo POS.', async function ({ }) {
@@ -904,119 +1087,6 @@ Then('se visualizarán en el reporte únicamente documentos del vendedor selecci
     await expect(this.page.locator(this.reportPage.voucherCell(this.reportDocument.docName)).first()).toBeVisible();
 });
 
-const randomFilterPeriods = ['Ayer', 'Esta semana', 'Este mes'];
-
-const randomFilterReceiptTypes = ['Comprobante POS', 'Factura de venta', 'Documento de ingreso', 'Nota crédito'];
-
-const randomFilterPaymentMethods = Object.values(reportPaymentMethods).map(paymentMethod => paymentMethod.filterOption);
-
-const randomFilterStates = ['Aprobado', 'En proceso', 'Rechazado', 'Guardado', 'Cancelado'];
-
-function pickRandomOption(options) {
-    return options[Math.floor(Math.random() * options.length)];
-};
-
-function pickRandomOptions(options) {
-    const shuffled = [...options].sort(() => Math.random() - 0.5);
-    return shuffled.slice(0, 1 + Math.floor(Math.random() * (options.length - 1)));
-};
-
-async function readReportState() {
-    await waitReportResults.call(this);
-    const [chips, recordsSummary, vouchers] = await Promise.all([
-        this.page.locator(this.reportPage.appliedFilterChips).evaluateAll(elements => elements.map(element => element.getAttribute('aria-label'))),
-        this.page.locator(this.reportPage.recordsSummary).allTextContents(),
-        this.page.locator(this.reportPage.voucherCells).evaluateAll(cells =>
-            cells.map(cell => cell.querySelector('textarea')?.getAttribute('aria-label') ?? cell.textContent.trim()))
-    ]);
-    return { chips, recordsSummary, vouchers };
-};
-
-async function selectRandomPeriod(period = pickRandomOption(randomFilterPeriods)) {
-    await this.page.waitForSelector(this.reportPage.periodDropdown);
-    await this.page.locator(this.reportPage.periodDropdown).click({ force: true });
-    await this.page.waitForSelector(this.reportPage.filterOptionButton(period));
-    await this.page.locator(this.reportPage.filterOptionButton(period)).click({ force: true });
-    await expect(this.page.locator(this.reportPage.periodDropdown)).toContainText(period);
-    return period;
-};
-
-async function clickExposedOption(selector) {
-    const option = this.page.locator(selector).first();
-    const position = await option.evaluate(element => {
-        const box = element.getBoundingClientRect();
-        for (let y = box.bottom - 1; y > box.top; y -= 2) {
-            const hit = document.elementFromPoint(box.x + 20, y);
-            if (hit === element || element.contains(hit)) {
-                return { x: 20, y: y - box.top };
-            }
-        }
-        return undefined;
-    });
-    await option.click({ force: true, position });
-};
-
-async function selectRandomReceiptType(receiptType = pickRandomOption(randomFilterReceiptTypes)) {
-    await this.page.waitForSelector(this.invoicePage.filterTypeOfReceipt);
-    await this.page.locator(this.invoicePage.filterTypeOfReceipt).click({ force: true });
-    await this.page.waitForSelector(this.invoicePage.allReceipts);
-    await this.page.locator(this.invoicePage.allReceipts).click({ force: true });
-    await this.page.waitForSelector(this.reportPage.receiptTypeOption(receiptType));
-    await clickExposedOption.call(this, this.reportPage.receiptTypeOption(receiptType));
-    await expect(this.page.locator(`${this.reportPage.receiptTypeOption(receiptType)}[@aria-checked="true"]`)).toBeVisible();
-    await this.page.locator(this.invoicePage.filterTypeOfReceipt).click({ force: true });
-    await expect(this.page.locator(this.reportPage.receiptTypeOption(receiptType))).toBeHidden();
-    return receiptType;
-};
-
-async function selectFilterOptions(options) {
-    for (const option of options) {
-        await this.page.locator(this.reportPage.filterOptionButton(option)).click({ force: true });
-        await expect(this.page.locator(this.reportPage.selectedFilterOption(option))).toBeVisible();
-    }
-    return options;
-};
-
-const anchorPeriods = ['Esta semana', 'Este mes'];
-
-async function readFilterAnchor() {
-    if (await this.page.locator(this.reportPage.emptyReport).isVisible()) {
-        return undefined;
-    }
-    const row = pickRandomOption(await readVisibleReportRows.call(this));
-    if (!row) {
-        return undefined;
-    }
-    const receiptType = Object.keys(receiptTypeReportLabels).find(type => row.invoiceType.includes(receiptTypeReportLabels[type]));
-    const paymentMethod = randomFilterPaymentMethods.find(option => row.paymentMethods.includes(paymentMethodReportLabel(option)));
-    const state = randomFilterStates.find(option => row.state === stateReportCodes[option]);
-    return receiptType && paymentMethod && state ? { receiptType, paymentMethod, state } : undefined;
-};
-
-function pickRandomOptionsWith(options, requiredOption) {
-    const picked = pickRandomOptions(options);
-    return !requiredOption || picked.includes(requiredOption) ? picked : [requiredOption, ...picked.slice(1)];
-};
-
-async function selectRandomReportFilters() {
-    const anchor = await readFilterAnchor.call(this);
-    await this.page.waitForSelector(this.invoicePage.reportFilter);
-    await this.page.locator(this.invoicePage.reportFilter).click({ force: true });
-    const period = await selectRandomPeriod.call(this, anchor ? pickRandomOption(anchorPeriods) : undefined);
-    const receiptType = await selectRandomReceiptType.call(this, anchor?.receiptType);
-    const paymentMethods = await selectFilterOptions.call(this, pickRandomOptionsWith(randomFilterPaymentMethods, anchor?.paymentMethod));
-    const states = await selectFilterOptions.call(this, pickRandomOptionsWith(randomFilterStates, anchor?.state));
-    return { period, receiptType, paymentMethods, states, anchored: Boolean(anchor) };
-};
-
-async function openSalesReportWhenPending() {
-    if (!this.reportDocument) {
-        await loginPos.call(this, this.cashRegisterIndex);
-    }
-    await openSalesAndIncomeReportOption.call(this);
-    this.reportState = await readReportState.call(this);
-};
-
 Given('que el usuario de Siigo POS Web se encuentra en el reporte de Ventas e ingresos', async function ({ }) {
     await initBrowserPos.call(this);
     await initializePageElements.call(this);
@@ -1029,7 +1099,7 @@ When('selecciona diferentes filtros dentro del panel', async function ({ $testIn
     await $testInfo.attach('Filtros seleccionados', { body: JSON.stringify(this.randomReportFilters, null, 2), contentType: 'application/json' });
 });
 
-When('cierra el panel de filtros en la X sin aplicar los criterios', async function ({ }) {
+When('sale del panel de filtros sin aplicar los criterios', async function ({ }) {
     await this.page.locator(this.reportPage.optionButton('Cerrar')).click({ force: true });
     await this.page.waitForSelector(this.reportPage.periodDropdown, { state: 'hidden' });
 });
@@ -1038,20 +1108,7 @@ Then('se visualizará el reporte de Ventas e ingresos sin modificaciones', async
     await expect.poll(() => readReportState.call(this)).toEqual(this.reportState);
 });
 
-const defaultReportPeriod = 'Hoy';
-
-async function readFilterDate(dateField) {
-    const text = await this.imgToText.siigoPOS(this.page.locator(dateField));
-    return text.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-};
-
-const defaultReceiptType = 'Todos';
-
-async function readFilterFieldText(field) {
-    return (await this.imgToText.siigoPOS(this.page.locator(field))).trim();
-};
-
-When('realiza la acción de limpiar los filtros del panel', async function ({ }) {
+When('se limpian los filtros del panel', async function ({ }) {
     await this.page.locator(this.reportPage.optionButton('Limpiar')).click({ force: true });
     await expect(this.page.locator(this.reportPage.periodDropdown)).toContainText(defaultReportPeriod);
 });
@@ -1069,45 +1126,20 @@ Then('se visualizará el panel de filtros de Ventas e ingresos con los valores p
     await expect.poll(() => readFilterFieldText.call(this, this.invoicePage.filterTypeOfReceipt)).toContain(defaultReceiptType);
 });
 
-const receiptTypeReportLabels = {
-    'Comprobante POS': 'Comprobante POS',
-    'Factura de venta': 'Factura de venta',
-    'Documento de ingreso': 'Doc. de ingreso',
-    'Nota crédito': 'Nota crédito'
-};
-
-const stateReportCodes = {
-    'Aprobado': 'accepted',
-    'En proceso': 'processing',
-    'Rechazado': 'rejected',
-    'Guardado': 'saved',
-    'Cancelado': 'canceled'
-};
-
-function paymentMethodReportLabel(filterOption) {
-    return Object.values(reportPaymentMethods).find(paymentMethod => paymentMethod.filterOption === filterOption).reportLabel;
-};
-
-function rowMatchesFilters(row, { receiptType, paymentMethods, states }) {
-    return row.invoiceType.includes(receiptTypeReportLabels[receiptType])
-        && paymentMethods.some(paymentMethod => row.paymentMethods.includes(paymentMethodReportLabel(paymentMethod)))
-        && states.some(state => row.state === stateReportCodes[state]);
-};
-
 When('filtra el reporte desde el panel', async function ({ }) {
-    await this.page.locator(this.invoicePage.confirmFilterButton).click({ force: true });
+    await Promise.all([
+        this.page.waitForResponse(response => (response.request().postData() ?? '').includes('salesReportWithDetailed')),
+        this.page.locator(this.invoicePage.confirmFilterButton).click({ force: true })
+    ]);
     await this.page.waitForSelector(this.reportPage.periodDropdown, { state: 'hidden' });
     await waitReportResults.call(this);
 });
 
 Then('se visualizará el reporte de Ventas e ingresos únicamente con los comprobantes que cumplen los filtros seleccionados', async function ({ $testInfo }) {
-    const filters = this.randomReportFilters;
-    await expect(this.page.locator(this.reportPage.appliedFilterChip(`Periodo: ${filters.period}`))).toBeVisible();
-    await expect.poll(async () => {
-        const isEmpty = await this.page.locator(this.reportPage.emptyReport).isVisible();
-        const rows = isEmpty ? [] : await readVisibleReportRows.call(this);
-        this.validatedRowsCount = rows.length;
-        return { missingRows: filters.anchored && rows.length === 0, unmatchedRows: rows.filter(row => !rowMatchesFilters(row, filters)) };
-    }).toEqual({ missingRows: false, unmatchedRows: [] });
-    await $testInfo.attach('Comprobantes validados', { body: String(this.validatedRowsCount ?? 0), contentType: 'text/plain' });
+    await expect(this.page.locator(this.reportPage.appliedFilterChip(`Periodo: ${this.randomReportFilters.period}`))).toBeVisible();
+    const filters = { ...this.randomReportFilters, ...await readAppliedDateRange.call(this), typeLabel: this.reportDocument.typeLabel };
+    const { vouchers, totalRecords, generatedDocumentCount } = await validateAllReportPages.call(this, filters);
+    await $testInfo.attach('Comprobantes validados', { body: `${vouchers.length} de ${totalRecords}`, contentType: 'text/plain' });
+    await expect(vouchers.length).toBe(totalRecords);
+    await expect(generatedDocumentCount).toBeGreaterThan(0);
 });
